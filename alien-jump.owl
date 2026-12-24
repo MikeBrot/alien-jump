@@ -1,0 +1,1119 @@
+app "Alien Jump" {
+  meta {
+    owl: 23
+    description: "3D-Jump-and-Run durch Dschungel, Wüste und Stadtgebiet mit mehrstufigem Parallax, eigenem 3D-Alien und kleinen Menschen"
+    version: "3.0"
+    license: "MIT"
+    category: "games"
+  }
+
+  title: ""
+  statusBar: false
+  edge: true
+  fps: mode == "play" ? 60 : modes.saver ? 15 : 30
+
+  icon: """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+    <defs>
+      <clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath>
+    </defs>
+    <rect width="256" height="256" rx="56" fill="#131826"/>
+    <g clip-path="url(#tile)">
+      <circle cx="52" cy="46" r="5" fill="#9cc4ff" opacity="0.8"/>
+      <circle cx="208" cy="54" r="6" fill="#7df9c2" opacity="0.75"/>
+      <circle cx="192" cy="34" r="3" fill="#ffffff" opacity="0.6"/>
+      <circle cx="38" cy="110" r="3" fill="#ffffff" opacity="0.5"/>
+      <ellipse cx="128" cy="248" rx="150" ry="62" fill="#1f3b4d"/>
+      <ellipse cx="128" cy="254" rx="135" ry="44" fill="#296e5a"/>
+      <path d="M110 184 L146 184 L142 224 L114 224 Z" fill="#8b9188"/>
+      <path d="M128 38 C74 38 46 74 52 114 C57 148 92 178 106 196 C116 208 140 208 150 196 C164 178 199 148 204 114 C210 74 182 38 128 38 Z" fill="#cfd3cb"/>
+      <path d="M128 44 C86 44 62 72 64 106 C76 82 102 68 128 68 C154 68 178 80 190 102 C192 70 168 44 128 44 Z" fill="#e6eae2" opacity="0.65"/>
+      <path d="M72 104 C88 94 114 106 118 134 C100 144 74 136 66 120 C62 112 65 107 72 104 Z" fill="#090b0f"/>
+      <path d="M184 104 C168 94 142 106 138 134 C156 144 182 136 190 120 C194 112 191 107 184 104 Z" fill="#090b0f"/>
+      <ellipse cx="83" cy="113" rx="10" ry="5" transform="rotate(-20 83 113)" fill="#eef5ff"/>
+      <ellipse cx="173" cy="113" rx="10" ry="5" transform="rotate(20 173 113)" fill="#eef5ff"/>
+      <ellipse cx="122" cy="156" rx="4" ry="6" fill="#2a2d29"/>
+      <ellipse cx="134" cy="156" rx="4" ry="6" fill="#2a2d29"/>
+      <path d="M108 178 Q128 184 148 178" fill="none" stroke="#2d302c" stroke-width="6" stroke-linecap="round"/>
+    </g>
+  </svg>"""
+
+  source modes = android.modes
+  source fIdle = file("~/.config/omalauncher/widgets/assets/alien-jump/idle.obj")
+  source fRun1 = file("~/.config/omalauncher/widgets/assets/alien-jump/run1.obj")
+  source fRun2 = file("~/.config/omalauncher/widgets/assets/alien-jump/run2.obj")
+  source fRun3 = file("~/.config/omalauncher/widgets/assets/alien-jump/run3.obj")
+  source fJump = file("~/.config/omalauncher/widgets/assets/alien-jump/jump.obj")
+  source fHum1 = file("~/.config/omalauncher/widgets/assets/alien-jump/human1.obj")
+  source fHum2 = file("~/.config/omalauncher/widgets/assets/alien-jump/human2.obj")
+
+  // Game mode & persistent stats
+  state mode = "title"     // "title", "play", "clear", "over"
+  state best = 0 persist
+  state sfxOff = false persist
+
+  // Stage & biome (1 = Dschungel, 2 = Wüste, 3 = Stadtgebiet)
+  state stage = 1
+  state score = 0
+  state orbsGot = 0
+  state lives = 3
+  state gt = 0
+  state modeAt = 0
+
+  // Balanced Mario-sized 3D Alien (visual scale 1.12 -> ~2.24 tall; hitbox pw=0.36, ph=2.15)
+  state px = 2.4
+  state py = 0.0
+  state vx = 0.0
+  state vy = 0.0
+  state facing = 1
+  state yaw = 68.0
+  state grounded = true
+  state coyote = 0.0
+  state jumpBuf = 0.0
+  state wasJump = false
+  state runDist = 0.0
+  state invuln = 0.0
+  state safeX = 2.4
+  state squash = 0.0
+  state shake = 0.0
+
+  // Camera
+  state camX = 3.6
+  state camY = 2.7
+
+  // Multi-touch fingers
+  state fingers = []
+
+  // Verified Mario-logic level entities (every block bonkable AND jumpable!)
+  state blocks = [
+    {id: 1,  x: 7.0,  y: 3.35, w: 1.1, h: 0.9, kind: "brick",  hit: false, bump: 0},
+    {id: 2,  x: 8.1,  y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 3,  x: 9.2,  y: 3.35, w: 1.1, h: 0.9, kind: "brick",  hit: false, bump: 0},
+    {id: 4,  x: 20.0, y: 2.0,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 5,  x: 24.4, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 6,  x: 32.0, y: 2.4,  w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 7,  x: 32.0, y: 5.85, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 8,  x: 40.1, y: 2.2,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 9,  x: 44.2, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 10, x: 50.8, y: 2.2,  w: 2.8, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 11, x: 54.6, y: 4.2,  w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 12, x: 54.6, y: 7.65, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 13, x: 61.1, y: 2.2,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 14, x: 65.0, y: 3.35, w: 1.1, h: 0.9, kind: "brick",  hit: false, bump: 0},
+    {id: 15, x: 66.1, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 16, x: 73.2, y: 2.4,  w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 17, x: 73.2, y: 5.85, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 18, x: 80.0, y: 2.2,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 19, x: 84.0, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 20, x: 91.0, y: 0.55, w: 1.3, h: 1.1, kind: "brick",  hit: false, bump: 0},
+    {id: 21, x: 92.3, y: 1.10, w: 1.3, h: 2.2, kind: "brick",  hit: false, bump: 0},
+    {id: 22, x: 93.6, y: 1.65, w: 1.3, h: 3.3, kind: "brick",  hit: false, bump: 0},
+    {id: 23, x: 94.9, y: 2.20, w: 1.3, h: 4.4, kind: "brick",  hit: false, bump: 0},
+    {id: 24, x: 98.8, y: 4.05, w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0}
+  ]
+  state orbs = [
+    {id: 1,  x: 7.0,  y: 4.8, got: false}, {id: 2,  x: 8.1,  y: 5.1, got: false}, {id: 3,  x: 9.2,  y: 4.8, got: false},
+    {id: 4,  x: 14.5, y: 3.5, got: false},
+    {id: 5,  x: 19.3, y: 3.5, got: false}, {id: 6,  x: 20.7, y: 3.5, got: false},
+    {id: 7,  x: 27.5, y: 4.0, got: false},
+    {id: 8,  x: 31.3, y: 4.0, got: false}, {id: 9,  x: 32.7, y: 4.0, got: false},
+    {id: 10, x: 40.1, y: 3.8, got: false},
+    {id: 11, x: 46.5, y: 3.6, got: false},
+    {id: 12, x: 50.8, y: 3.8, got: false}, {id: 13, x: 54.6, y: 5.8, got: false},
+    {id: 14, x: 61.1, y: 3.8, got: false},
+    {id: 15, x: 68.5, y: 4.1, got: false},
+    {id: 16, x: 72.5, y: 4.0, got: false}, {id: 17, x: 73.9, y: 4.0, got: false},
+    {id: 18, x: 80.0, y: 3.8, got: false},
+    {id: 19, x: 86.5, y: 3.7, got: false},
+    {id: 20, x: 91.0, y: 2.3, got: false}, {id: 21, x: 92.3, y: 3.4, got: false}, {id: 22, x: 93.6, y: 4.5, got: false}, {id: 23, x: 94.9, y: 5.6, got: false},
+    {id: 24, x: 98.8, y: 5.6, got: false}
+  ]
+  state enemies = [
+    {id: 1,  x: 10.5, y: 0.0, vx: -1.6, minX: 6.0,  maxX: 13.0, alive: true},
+    {id: 2,  x: 12.2, y: 0.0, vx:  1.4, minX: 6.5,  maxX: 13.0, alive: true},
+    {id: 3,  x: 24.5, y: 0.0, vx:  1.7, minX: 22.8, maxX: 26.1, alive: true},
+    {id: 4,  x: 31.5, y: 0.0, vx: -1.8, minX: 29.0, maxX: 37.2, alive: true},
+    {id: 5,  x: 35.0, y: 0.0, vx:  1.5, minX: 29.0, maxX: 37.2, alive: true},
+    {id: 6,  x: 44.0, y: 0.0, vx:  1.6, minX: 42.8, maxX: 45.1, alive: true},
+    {id: 7,  x: 51.0, y: 0.0, vx: -1.9, minX: 48.0, maxX: 58.2, alive: true},
+    {id: 8,  x: 55.5, y: 0.0, vx:  1.6, minX: 48.0, maxX: 58.2, alive: true},
+    {id: 9,  x: 65.5, y: 0.0, vx:  1.7, minX: 63.8, maxX: 67.1, alive: true},
+    {id: 10, x: 72.5, y: 0.0, vx: -1.9, minX: 70.0, maxX: 77.2, alive: true},
+    {id: 11, x: 75.5, y: 0.0, vx:  1.6, minX: 70.0, maxX: 77.2, alive: true},
+    {id: 12, x: 84.0, y: 0.0, vx:  1.7, minX: 82.6, maxX: 85.1, alive: true},
+    {id: 13, x: 89.2, y: 0.0, vx: -1.5, minX: 88.0, maxX: 90.0, alive: true},
+    {id: 14, x: 98.8, y: 4.4, vx:  1.4, minX: 97.6, maxX: 100.0, alive: true}
+  ]
+  state fx = []
+
+  // Shared verified level blueprints (used on restart & next stage!)
+  let INIT_BLOCKS = [
+    {id: 1,  x: 7.0,  y: 3.35, w: 1.1, h: 0.9, kind: "brick",  hit: false, bump: 0},
+    {id: 2,  x: 8.1,  y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 3,  x: 9.2,  y: 3.35, w: 1.1, h: 0.9, kind: "brick",  hit: false, bump: 0},
+    {id: 4,  x: 20.0, y: 2.0,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 5,  x: 24.4, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 6,  x: 32.0, y: 2.4,  w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 7,  x: 32.0, y: 5.85, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 8,  x: 40.1, y: 2.2,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 9,  x: 44.2, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 10, x: 50.8, y: 2.2,  w: 2.8, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 11, x: 54.6, y: 4.2,  w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 12, x: 54.6, y: 7.65, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 13, x: 61.1, y: 2.2,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 14, x: 65.0, y: 3.35, w: 1.1, h: 0.9, kind: "brick",  hit: false, bump: 0},
+    {id: 15, x: 66.1, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 16, x: 73.2, y: 2.4,  w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 17, x: 73.2, y: 5.85, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 18, x: 80.0, y: 2.2,  w: 2.6, h: 0.7, kind: "plat",   hit: false, bump: 0},
+    {id: 19, x: 84.0, y: 3.35, w: 1.1, h: 0.9, kind: "qblock", hit: false, bump: 0},
+    {id: 20, x: 91.0, y: 0.55, w: 1.3, h: 1.1, kind: "brick",  hit: false, bump: 0},
+    {id: 21, x: 92.3, y: 1.10, w: 1.3, h: 2.2, kind: "brick",  hit: false, bump: 0},
+    {id: 22, x: 93.6, y: 1.65, w: 1.3, h: 3.3, kind: "brick",  hit: false, bump: 0},
+    {id: 23, x: 94.9, y: 2.20, w: 1.3, h: 4.4, kind: "brick",  hit: false, bump: 0},
+    {id: 24, x: 98.8, y: 4.05, w: 3.0, h: 0.7, kind: "plat",   hit: false, bump: 0}
+  ]
+  let INIT_ORBS = [
+    {id: 1,  x: 7.0,  y: 4.8, got: false}, {id: 2,  x: 8.1,  y: 5.1, got: false}, {id: 3,  x: 9.2,  y: 4.8, got: false},
+    {id: 4,  x: 14.5, y: 3.5, got: false},
+    {id: 5,  x: 19.3, y: 3.5, got: false}, {id: 6,  x: 20.7, y: 3.5, got: false},
+    {id: 7,  x: 27.5, y: 4.0, got: false},
+    {id: 8,  x: 31.3, y: 4.0, got: false}, {id: 9,  x: 32.7, y: 4.0, got: false},
+    {id: 10, x: 40.1, y: 3.8, got: false},
+    {id: 11, x: 46.5, y: 3.6, got: false},
+    {id: 12, x: 50.8, y: 3.8, got: false}, {id: 13, x: 54.6, y: 5.8, got: false},
+    {id: 14, x: 61.1, y: 3.8, got: false},
+    {id: 15, x: 68.5, y: 4.1, got: false},
+    {id: 16, x: 72.5, y: 4.0, got: false}, {id: 17, x: 73.9, y: 4.0, got: false},
+    {id: 18, x: 80.0, y: 3.8, got: false},
+    {id: 19, x: 86.5, y: 3.7, got: false},
+    {id: 20, x: 91.0, y: 2.3, got: false}, {id: 21, x: 92.3, y: 3.4, got: false}, {id: 22, x: 93.6, y: 4.5, got: false}, {id: 23, x: 94.9, y: 5.6, got: false},
+    {id: 24, x: 98.8, y: 5.6, got: false}
+  ]
+  let INIT_ENEMIES = [
+    {id: 1,  x: 10.5, y: 0.0, vx: -1.6, minX: 6.0,  maxX: 13.0, alive: true},
+    {id: 2,  x: 12.2, y: 0.0, vx:  1.4, minX: 6.5,  maxX: 13.0, alive: true},
+    {id: 3,  x: 24.5, y: 0.0, vx:  1.7, minX: 22.8, maxX: 26.1, alive: true},
+    {id: 4,  x: 31.5, y: 0.0, vx: -1.8, minX: 29.0, maxX: 37.2, alive: true},
+    {id: 5,  x: 35.0, y: 0.0, vx:  1.5, minX: 29.0, maxX: 37.2, alive: true},
+    {id: 6,  x: 44.0, y: 0.0, vx:  1.6, minX: 42.8, maxX: 45.1, alive: true},
+    {id: 7,  x: 51.0, y: 0.0, vx: -1.9, minX: 48.0, maxX: 58.2, alive: true},
+    {id: 8,  x: 55.5, y: 0.0, vx:  1.6, minX: 48.0, maxX: 58.2, alive: true},
+    {id: 9,  x: 65.5, y: 0.0, vx:  1.7, minX: 63.8, maxX: 67.1, alive: true},
+    {id: 10, x: 72.5, y: 0.0, vx: -1.9, minX: 70.0, maxX: 77.2, alive: true},
+    {id: 11, x: 75.5, y: 0.0, vx:  1.6, minX: 70.0, maxX: 77.2, alive: true},
+    {id: 12, x: 84.0, y: 0.0, vx:  1.7, minX: 82.6, maxX: 85.1, alive: true},
+    {id: 13, x: 89.2, y: 0.0, vx: -1.5, minX: 88.0, maxX: 90.0, alive: true},
+    {id: 14, x: 98.8, y: 4.4, vx:  1.4, minX: 97.6, maxX: 100.0, alive: true}
+  ]
+
+  // Screen metrics
+  let W = screenWidth ?? 400
+  let H = screenHeight ?? 840
+  let TOP = max(screenTop ?? 0, 14)
+  let BOT = max(screenInset ?? 0, 12)
+  let CTRL_Y = H - BOT - 96
+
+  // Procedural PNG textures
+  let TEX_DIR = "~/.config/omalauncher/widgets/assets/alien-jump"
+  let TEX_ALIEN = "${TEX_DIR}/alien_tex.png"
+  let TEX_HUM_A = "${TEX_DIR}/human_a_tex.png"
+  let TEX_HUM_B = "${TEX_DIR}/human_b_tex.png"
+  let TEX_STONE = "${TEX_DIR}/stone.png"
+  let TEX_QBLOCK = "${TEX_DIR}/qblock.png"
+  let TEX_QUSED = "${TEX_DIR}/qblock_used.png"
+  let TEX_JTURF = "${TEX_DIR}/jungle_turf.png"
+  let TEX_JDIRT = "${TEX_DIR}/jungle_dirt.png"
+  let TEX_SAND = "${TEX_DIR}/sand.png"
+  let TEX_SANDSTONE = "${TEX_DIR}/sandstone.png"
+  let TEX_ASPHALT = "${TEX_DIR}/asphalt.png"
+  let TEX_CONCRETE = "${TEX_DIR}/concrete.png"
+  let TEX_SKY = "${TEX_DIR}/skyscraper.png"
+  let TEX_BARK = "${TEX_DIR}/bark.png"
+  let TEX_CACTUS = "${TEX_DIR}/cactus.png"
+  let TEX_UFO = "${TEX_DIR}/ufo_metal.png"
+  let TEX_ORB = "${TEX_DIR}/orb_tex.png"
+  let TEX_SHADOW = "${TEX_DIR}/shadow.png"
+
+  // 3D Alien meshes
+  let ALIEN_MAT = {skin: white, dark: white, eyes: white, shine: white}
+  let M_IDLE = fIdle && len(fIdle) > 20 ? parseObj(fIdle, ALIEN_MAT) : null
+  let M_RUN1 = fRun1 && len(fRun1) > 20 ? parseObj(fRun1, ALIEN_MAT) : null
+  let M_RUN2 = fRun2 && len(fRun2) > 20 ? parseObj(fRun2, ALIEN_MAT) : null
+  let M_RUN3 = fRun3 && len(fRun3) > 20 ? parseObj(fRun3, ALIEN_MAT) : null
+  let M_JUMP = fJump && len(fJump) > 20 ? parseObj(fJump, ALIEN_MAT) : null
+
+  // 3D Little Human enemies
+  let HUM_MAT = {skin: white, hair: white, eyes: white, shirt: white, pants: white, shoes: white}
+  let M_HUM1 = fHum1 && len(fHum1) > 20 ? parseObj(fHum1, HUM_MAT) : null
+  let M_HUM2 = fHum2 && len(fHum2) > 20 ? parseObj(fHum2, HUM_MAT) : null
+
+  // Built-in world 3D meshes
+  let M_BOX = cube()
+  let M_PIPE = cylinder(12)
+  let M_ORB = sphere(7)
+  let M_SAUCER = sphere(10)
+  let M_PYR = cone(4)
+  let M_DISC = cylinder(12)
+  let M_SHADOW = plane(1)
+
+  // ============================================================
+  // 3 BIOME PALETTES: 0 = DSCHUNGEL, 1 = WÜSTE, 2 = STADTGEBIET
+  // ============================================================
+  let biome = (stage - 1) % 3
+  let biomeName = biome == 0 ? "Dschungel" : biome == 1 ? "Wüste" : "Stadtgebiet"
+
+  let skyTop = biome == 0 ? #0b2b2c : biome == 1 ? #3b1724 : #0d1229
+  let skyMid = biome == 0 ? #1f6353 : biome == 1 ? #b84b2c : #22254d
+  let skyLow = biome == 0 ? #6cb87a : biome == 1 ? #f2a949 : #5e3866
+
+  let sunCol = biome == 0 ? #ffe885 : biome == 1 ? #fff09e : #e3ecff
+  let sunHalo = biome == 0 ? #a3f7b5 : biome == 1 ? #ff9e44 : #8ea8ff
+
+  let mtnFar = biome == 0 ? #16403a : biome == 1 ? #8c3c27 : #161833
+  let mtnMid = biome == 0 ? #0f3028 : biome == 1 ? #6e2d1e : #1d2042
+  let mtnNear = biome == 0 ? #08201a : biome == 1 ? #4a1e16 : #101226
+
+  let turfCol = biome == 0 ? #2ca858 : biome == 1 ? #e5ae57 : #474d59
+  let fogCol = mix(skyLow, skyMid, 0.5)
+
+  // Verified stage length, ground slabs & obstacles
+  let STAGE_LEN = 104.0
+  let GROUND_SEGS = [
+    {x0: -5.0, x1: 18.0},
+    {x0: 22.0, x1: 38.0},
+    {x0: 42.2, x1: 59.0},
+    {x0: 63.2, x1: 78.0},
+    {x0: 82.0, x1: 112.0}
+  ]
+
+  let OBSTACLES = [
+    {x: 14.5, h: 2.0},
+    {x: 27.5, h: 2.5},
+    {x: 46.5, h: 2.1},
+    {x: 68.5, h: 2.6},
+    {x: 86.5, h: 2.2}
+  ]
+
+  // Background 3D parallax scenery
+  let BG_PROPS = range(30).map(i => {
+    x: i * 4.2 - 5.0 + hash(stage, i, 1) * 1.5,
+    z: -6.5 - hash(stage, i, 2) * 5.5,
+    h: 2.6 + hash(stage, i, 3) * 4.2,
+    w: 0.9 + hash(stage, i, 4) * 1.3,
+    v: hash(stage, i, 5)
+  })
+
+  // Touch controls
+  let leftHeld = mode == "play" && any(fingers, f => f.y > H - BOT - 210 && f.x < W * 0.25)
+  let rightHeld = mode == "play" && any(fingers, f => f.y > H - BOT - 210 && f.x >= W * 0.25 && f.x < W * 0.52)
+  let jumpHeld = mode == "play" && any(fingers, f => f.y > H - BOT - 230 && f.x >= W * 0.54)
+
+  // Active 3D alien pose mesh
+  let runPhase = floor(runDist * 1.35) % 4
+  let alienMesh = !grounded
+    ? (M_JUMP ?? M_IDLE)
+    : abs(vx) > 0.45
+      ? (runPhase == 0 ? (M_RUN1 ?? M_IDLE) : runPhase == 2 ? (M_RUN3 ?? M_IDLE) : (M_RUN2 ?? M_IDLE))
+      : M_IDLE
+
+  // 3D Camera (crisp Mario side-scroller framing!)
+  let shX = shake > 0 ? sin(gt * 65) * shake * 0.22 : 0.0
+  let shY = shake > 0 ? cos(gt * 55) * shake * 0.18 : 0.0
+  let cam = {
+    eye: [camX + shX, camY + 1.2 + shY, 15.2],
+    look: [camX + 0.45 + shX, camY + 0.5 + shY, 0.0],
+    fov: 54,
+    near: 0.5,
+    far: 55
+  }
+
+  // Main game loop (60 FPS)
+  every frame {
+    gt = gt + dt
+    shake = max(0.0, shake - dt * 2.8)
+
+    // Update burst particles
+    fx = fx.map(p => merge(p, {
+      x: p.x + p.vx * dt,
+      y: p.y + p.vy * dt,
+      z: p.z + p.vz * dt,
+      vy: p.vy - 19.0 * dt,
+      life: p.life - dt
+    })).filter(p => p.life > 0)
+
+    // Title showcase
+    if mode == "title" {
+      px = 3.6 + sin(gt * 0.65) * 2.0
+      let dir = cos(gt * 0.65) >= 0 ? 1 : -1
+      facing = dir
+      vx = cos(gt * 0.65) * 1.3
+      py = 0.0
+      grounded = true
+      runDist = runDist + abs(vx) * dt
+      yaw = yaw + (facing * 68.0 - yaw) * min(1, 8 * dt)
+      camX = px + 1.2
+      camY = 2.7
+      enemies = enemies.map(e => !e.alive ? e : merge(e, {
+        x: clamp(e.x + e.vx * dt, e.minX, e.maxX),
+        vx: (e.x + e.vx * dt <= e.minX || e.x + e.vx * dt >= e.maxX) ? -e.vx : e.vx
+      }))
+    }
+
+    if mode == "clear" {
+      py = py + 2.0 * dt
+      yaw = yaw + 220 * dt
+      grounded = false
+      if gt - modeAt > 2.2 {
+        stage = stage + 1
+        let sp = 1.0 + (stage - 1) * 0.14
+        px = 2.4
+        py = 0.0
+        vx = 0.0
+        vy = 0.0
+        facing = 1
+        yaw = 68.0
+        grounded = true
+        coyote = 0.0
+        jumpBuf = 0.0
+        wasJump = false
+        invuln = 0.0
+        safeX = 2.4
+        camX = 3.6
+        camY = 2.7
+        mode = "play"
+        blocks = INIT_BLOCKS
+        orbs = INIT_ORBS
+        enemies = INIT_ENEMIES.map(e => merge(e, {vx: e.vx * sp}))
+      }
+    }
+
+    if mode == "play" {
+      invuln = max(0.0, invuln - dt)
+      squash = max(0.0, squash - dt * 5.0)
+      coyote = grounded ? 0.12 : max(0.0, coyote - dt)
+      let justPressedJump = jumpHeld && !wasJump
+      wasJump = jumpHeld
+      jumpBuf = justPressedJump ? 0.14 : max(0.0, jumpBuf - dt)
+
+      blocks = blocks.map(b => b.bump > 0 ? merge(b, {bump: max(0, b.bump - dt * 4.5)}) : b)
+
+      // Horizontal Mario movement
+      let moveDir = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0)
+      let accel = grounded ? 40.0 : 27.0
+      let maxSpd = 7.4
+      let nvx = moveDir != 0
+        ? clamp(vx + moveDir * accel * dt, -maxSpd, maxSpd)
+        : (abs(vx) < 0.25 ? 0.0 : vx - sign(vx) * min(abs(vx), (grounded ? 35.0 : 9.5) * dt))
+      if moveDir != 0 { facing = moveDir }
+
+      // Mario Jump (max apex 4.06 units -> bonks AND lands on top of every overhead block!)
+      let doJump = jumpBuf > 0 && coyote > 0
+      if doJump {
+        coyote = 0.0
+        jumpBuf = 0.0
+        grounded = false
+        squash = 0.30
+        haptic("light")
+        if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/jump.wav") }
+        fx = fx + range(5).map(j => {x: px + (random() - 0.5) * 0.5, y: py + 0.12, z: 0.15, vx: (random() - 0.5) * 3.0, vy: 1.2 + random() * 2.2, vz: (random() - 0.5) * 1.0, life: 0.35, c: turfCol})
+      }
+      let nvy0 = doJump ? 16.0 : vy
+
+      // Variable jump height (short tap = quick hop, hold = full high Mario jump!)
+      let grav = (!jumpHeld && nvy0 > 5.0) ? 66.0 : 31.5
+      let nvy = max(-20.0, nvy0 - grav * dt)
+
+      // Solid collision boxes (put qblocks before bricks so adjacent head-bonk always favors '?'!)
+      let pw = 0.36
+      let ph = 2.15
+      let qblocks = blocks.filter(b => b.kind == "qblock")
+      let otherBlocks = blocks.filter(b => b.kind != "qblock")
+      let solids = GROUND_SEGS.map(g => {id: 0, x: (g.x0 + g.x1) / 2, y: -2.0, w: g.x1 - g.x0, h: 4.0, kind: "ground"})
+        + OBSTACLES.map(p => {id: 0, x: p.x, y: p.h / 2, w: 1.5, h: p.h, kind: "pipe"})
+        + qblocks
+        + otherBlocks
+
+      // Step 1: Horizontal move & solid collision
+      let candX = max(0.7, px + nvx * dt)
+      let hitH = find(solids, b =>
+        py + 0.16 < b.y + b.h / 2 && py + ph - 0.16 > b.y - b.h / 2 &&
+        candX + pw > b.x - b.w / 2 && candX - pw < b.x + b.w / 2
+      )
+      let finalX = hitH != null
+        ? (nvx > 0 ? hitH.x - hitH.w / 2 - pw - 0.002 : hitH.x + hitH.w / 2 + pw + 0.002)
+        : candX
+      let finalVx = hitH != null ? 0.0 : nvx
+
+      // Step 2: Vertical move & solid collision
+      let candY = py + nvy * dt
+      let wasGrounded = grounded
+      let landB = nvy <= 0 ? find(solids, b =>
+        finalX + pw > b.x - b.w / 2 && finalX - pw < b.x + b.w / 2 &&
+        py >= b.y + b.h / 2 - 0.34 && candY <= b.y + b.h / 2
+      ) : null
+      let headB = nvy > 0 ? find(solids, b =>
+        finalX + pw > b.x - b.w / 2 && finalX - pw < b.x + b.w / 2 &&
+        py + ph <= b.y - b.h / 2 + 0.34 && candY + ph >= b.y - b.h / 2
+      ) : null
+
+      let finalY = landB != null
+        ? landB.y + landB.h / 2
+        : headB != null
+          ? headB.y - headB.h / 2 - ph - 0.002
+          : candY
+      let finalVy = landB != null ? 0.0 : headB != null ? -1.8 : nvy
+      let nowGrounded = landB != null
+
+      if landB != null {
+        if landB.kind == "ground" {
+          safeX = clamp(finalX, landB.x - landB.w / 2 + 1.2, landB.x + landB.w / 2 - 1.2)
+        }
+        if !wasGrounded && nvy < -7.5 {
+          squash = 0.25
+        }
+      }
+      if headB != null {
+        if headB.kind == "qblock" && !headB.hit {
+          blocks = blocks.map(b => b.id == headB.id ? merge(b, {hit: true, bump: 1.0}) : b)
+          score = score + 100
+          orbsGot = orbsGot + 1
+          best = max(best, score)
+          shake = 0.16
+          haptic("medium")
+          if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/orb.wav") }
+          fx = fx + range(9).map(j => {x: headB.x, y: headB.y + 0.65, z: 0.1, vx: (random() - 0.5) * 6.5, vy: 4.5 + random() * 4.5, vz: (random() - 0.5) * 2.0, life: 0.55, c: #ffd952})
+        } else if headB.kind == "brick" {
+          blocks = blocks.map(b => b.id == headB.id ? merge(b, {bump: 0.75}) : b)
+          haptic("light")
+        }
+      }
+
+      px = finalX
+      py = finalY
+      vx = finalVx
+      vy = finalVy
+      grounded = nowGrounded
+      if grounded { runDist = runDist + abs(finalVx) * dt }
+      yaw = yaw + (facing * 68.0 - yaw) * min(1, 12 * dt)
+
+      // Smooth camera tracking (follows high 2-tier jumps too!)
+      let targetCamX = max(3.2, px + facing * 1.45)
+      let targetCamY = 2.7 + clamp(py * 0.55, -0.3, 6.2)
+      camX = camX + (targetCamX - camX) * min(1, 6.5 * dt)
+      camY = camY + (targetCamY - camY) * min(1, 5.5 * dt)
+
+      // Collect glowing Plasma Orbs
+      let gotNow = count(orbs, o => !o.got && abs(o.x - px) < 0.95 && o.y > py - 0.3 && o.y < py + ph + 0.4)
+      if gotNow > 0 {
+        let picked = orbs.filter(o => !o.got && abs(o.x - px) < 0.95 && o.y > py - 0.3 && o.y < py + ph + 0.4)
+        orbs = orbs.map(o => !o.got && abs(o.x - px) < 0.95 && o.y > py - 0.3 && o.y < py + ph + 0.4 ? merge(o, {got: true}) : o)
+        score = score + 50 * gotNow
+        orbsGot = orbsGot + gotNow
+        best = max(best, score)
+        haptic("light")
+        if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/orb.wav") }
+        let p0 = first(picked)
+        if p0 != null {
+          fx = fx + range(7).map(j => {x: p0.x, y: p0.y, z: 0.15, vx: (random() - 0.5) * 5.0, vy: 2.0 + random() * 4.0, vz: (random() - 0.5) * 1.8, life: 0.45, c: #6ef7c8})
+        }
+      }
+
+      // Patrol little 3D humans
+      enemies = enemies.map(e => !e.alive ? e : merge(e, {
+        x: clamp(e.x + e.vx * dt, e.minX, e.maxX),
+        vx: (e.x + e.vx * dt <= e.minX || e.x + e.vx * dt >= e.maxX) ? -e.vx : e.vx
+      }))
+
+      // Little human collision: stomp from above OR take hit!
+      let hitEnemy = find(enemies, e => e.alive && abs(e.x - px) < 0.62 && py < e.y + 0.78 && py + ph > e.y + 0.04)
+      if hitEnemy != null {
+        if vy < -0.3 && py > hitEnemy.y + 0.16 {
+          enemies = enemies.map(e => e.id == hitEnemy.id ? merge(e, {alive: false}) : e)
+          vy = jumpHeld ? 13.5 : 9.5
+          grounded = false
+          score = score + 150
+          best = max(best, score)
+          haptic("medium")
+          if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/stomp.wav") }
+          fx = fx + range(10).map(j => {x: hitEnemy.x, y: hitEnemy.y + 0.4, z: 0.15, vx: (random() - 0.5) * 7.0, vy: 2.5 + random() * 5.0, vz: (random() - 0.5) * 2.2, life: 0.5, c: #ffd026})
+        } else if invuln <= 0 {
+          lives = lives - 1
+          shake = 0.32
+          haptic("strong")
+          if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/hit.wav") }
+          if lives <= 0 {
+            mode = "over"
+            modeAt = gt
+            best = max(best, score)
+          } else {
+            invuln = 1.6
+            vy = 7.8
+            vx = px < hitEnemy.x ? -5.0 : 5.0
+            grounded = false
+          }
+        }
+      }
+
+      // Fall into chasm
+      if py < -6.0 {
+        lives = lives - 1
+        haptic("strong")
+        if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/hit.wav") }
+        if lives <= 0 {
+          mode = "over"
+          modeAt = gt
+          best = max(best, score)
+        } else {
+          px = safeX
+          py = 3.5
+          vx = 0.0
+          vy = 0.0
+          invuln = 1.6
+          grounded = false
+        }
+      }
+
+      // Reach Mothership Warp Goal!
+      if px >= STAGE_LEN {
+        mode = "clear"
+        modeAt = gt
+        score = score + 500
+        best = max(best, score)
+        haptic("strong")
+        if !sfxOff { sound("~/.config/omalauncher/widgets/assets/alien-jump/win.wav") }
+        fx = fx + range(18).map(j => {x: px, y: py + 1.2, z: 0.15, vx: (random() - 0.5) * 9.0, vy: 3.5 + random() * 7.0, vz: (random() - 0.5) * 3.0, life: 0.9, c: j % 2 == 0 ? #6ef7c8 : #ffd952})
+      }
+    }
+  }
+
+  Box {
+    fill: true
+    background: skyTop
+
+    Canvas {
+      fill: true
+
+      // ============================================================
+      // PARALLAX LAYER 0: Biome Sky Gradient + Sun/Moon + Clouds/Stars
+      // ============================================================
+      rect(0, 0, width, height, fill: linear(0, 0, 0, height * 0.85, [skyTop, skyMid, skyLow]))
+
+      if biome == 2 {
+        let starShift = (camX * 2.2) % width
+        for i in range(36) {
+          let sx0 = (hash(i, 11) * width - starShift + width * 2) % width
+          let sy0 = TOP + hash(i, 12) * (height * 0.36)
+          let tw = 0.35 + 0.65 * (0.5 + 0.5 * sin(gt * (1.8 + hash(i, 13) * 3.0) + i * 2.1))
+          circle(sx0, sy0, 0.9 + hash(i, 14) * 1.3, fill: alpha(#eef6ff, tw))
+        }
+      } else {
+        for c in range(5) {
+          let cx0 = ((c * 145 + gt * (5 + c * 2) - camX * 5.0) % (width + 160) + (width + 160)) % (width + 160) - 80
+          let cy0 = TOP + height * (0.14 + (c % 3) * 0.065)
+          let cCol = biome == 0 ? alpha(#d8ffe8, 0.22) : alpha(#ffe6b8, 0.24)
+          circle(cx0, cy0, 22, fill: cCol)
+          circle(cx0 + 20, cy0 - 6, 26, fill: cCol)
+          circle(cx0 + 44, cy0, 20, fill: cCol)
+        }
+      }
+
+      let sunX = width * 0.78 - camX * 0.9
+      let sunY = TOP + height * 0.22
+      circle(sunX, sunY, 58, fill: alpha(sunHalo, 0.16))
+      circle(sunX, sunY, 34, fill: sunCol)
+      if biome == 2 {
+        circle(sunX + 12, sunY - 6, 29, fill: skyTop)
+      }
+
+      // ============================================================
+      // PARALLAX LAYER 1 (0.12x): Biome Far Horizon
+      // ============================================================
+      if biome == 0 {
+        let p1 = (camX * 10.0) % 280
+        let base1 = height * 0.60
+        path(
+          [[-280, height]]
+          + flatten(range(5).map(k => [
+              [k * 280 - p1 - 280, base1 - 24],
+              [k * 280 - p1 - 215, base1 - 92],
+              [k * 280 - p1 - 158, base1 - 44],
+              [k * 280 - p1 - 110, base1 - 118],
+              [k * 280 - p1 - 55, base1 - 54],
+              [k * 280 - p1, base1 - 24]
+            ]))
+          + [[width + 280, height]],
+          closed: true,
+          fill: mtnFar
+        )
+      } else if biome == 1 {
+        let p1 = (camX * 10.0) % 300
+        let base1 = height * 0.62
+        path(
+          [[-300, height]]
+          + flatten(range(5).map(k => [
+              [k * 300 - p1 - 300, base1 - 8],
+              [k * 300 - p1 - 220, base1 - 110],
+              [k * 300 - p1 - 140, base1 - 8],
+              [k * 300 - p1 - 95, base1 - 68],
+              [k * 300 - p1 - 45, base1 - 8],
+              [k * 300 - p1, base1 - 8]
+            ]))
+          + [[width + 300, height]],
+          closed: true,
+          fill: mtnFar
+        )
+      } else {
+        let p1 = (camX * 10.0) % 260
+        let base1 = height * 0.62
+        path(
+          [[-260, height]]
+          + flatten(range(5).map(k => [
+              [k * 260 - p1 - 260, base1 - 48], [k * 260 - p1 - 220, base1 - 48],
+              [k * 260 - p1 - 220, base1 - 125], [k * 260 - p1 - 172, base1 - 125],
+              [k * 260 - p1 - 172, base1 - 74], [k * 260 - p1 - 134, base1 - 74],
+              [k * 260 - p1 - 134, base1 - 148], [k * 260 - p1 - 96, base1 - 148],
+              [k * 260 - p1 - 96, base1 - 64], [k * 260 - p1 - 50, base1 - 64],
+              [k * 260 - p1 - 50, base1 - 102], [k * 260 - p1, base1 - 102]
+            ]))
+          + [[width + 260, height]],
+          closed: true,
+          fill: mtnFar
+        )
+      }
+
+      // ============================================================
+      // PARALLAX LAYER 2 (0.28x): Biome Midground Scenery
+      // ============================================================
+      if biome == 0 {
+        let p2 = (camX * 26.0) % 220
+        let base2 = height * 0.67
+        path(
+          [[-220, height]]
+          + flatten(range(6).map(k => [
+              [k * 220 - p2 - 220, base2 - 22],
+              [k * 220 - p2 - 185, base2 - 64],
+              [k * 220 - p2 - 150, base2 - 48],
+              [k * 220 - p2 - 115, base2 - 74],
+              [k * 220 - p2 - 75, base2 - 42],
+              [k * 220 - p2 - 38, base2 - 66],
+              [k * 220 - p2, base2 - 22]
+            ]))
+          + [[width + 220, height]],
+          closed: true,
+          fill: mtnMid
+        )
+      } else if biome == 1 {
+        let p2 = (camX * 26.0) % 260
+        let base2 = height * 0.68
+        path(
+          [[-260, height]]
+          + flatten(range(5).map(k => [
+              [k * 260 - p2 - 260, base2 - 14],
+              [k * 260 - p2 - 200, base2 - 48],
+              [k * 260 - p2 - 135, base2 - 22],
+              [k * 260 - p2 - 68, base2 - 58],
+              [k * 260 - p2, base2 - 14]
+            ]))
+          + [[width + 260, height]],
+          closed: true,
+          fill: mtnMid
+        )
+      } else {
+        let p2 = (camX * 26.0) % 240
+        let base2 = height * 0.68
+        for k in range(5) {
+          let bx = k * 240 - p2 - 240
+          rect(bx + 8, base2 - 96, 46, 260, fill: mtnMid)
+          rect(bx + 62, base2 - 130, 52, 290, fill: mtnMid)
+          rect(bx + 124, base2 - 76, 44, 240, fill: mtnMid)
+          rect(bx + 178, base2 - 112, 50, 270, fill: mtnMid)
+          for r in range(5) {
+            rect(bx + 16, base2 - 84 + r * 16, 10, 8, fill: alpha(#ffe57f, 0.55))
+            rect(bx + 34, base2 - 84 + r * 16, 10, 8, fill: alpha(#7cf2ff, 0.45))
+            rect(bx + 72, base2 - 118 + r * 18, 12, 9, fill: alpha(#ffe57f, 0.65))
+            rect(bx + 92, base2 - 118 + r * 18, 12, 9, fill: alpha(#ff94c2, 0.5))
+            rect(bx + 188, base2 - 98 + r * 18, 11, 8, fill: alpha(#7cf2ff, 0.55))
+            rect(bx + 207, base2 - 98 + r * 18, 11, 8, fill: alpha(#ffe57f, 0.55))
+          }
+        }
+      }
+
+      // ============================================================
+      // PARALLAX LAYER 3 (0.50x): Near Silhouette Layer
+      // ============================================================
+      let p3 = (camX * 52.0) % 220
+      let base3 = height * 0.74
+      path(
+        [[-220, height]]
+        + flatten(range(6).map(k => [
+            [k * 220 - p3 - 220, base3],
+            [k * 220 - p3 - 175, base3 - 34],
+            [k * 220 - p3 - 125, base3 - 16],
+            [k * 220 - p3 - 70, base3 - 42],
+            [k * 220 - p3 - 25, base3 - 18],
+            [k * 220 - p3, base3]
+          ]))
+        + [[width + 220, height]],
+        closed: true,
+        fill: mtnNear
+      )
+
+      // ============================================================
+      // 3D SCENE 1: Textured 3D Parallax Scenery + Ground + Obstacles + Blocks + Goal
+      // ============================================================
+      let texTop = biome == 0 ? TEX_JTURF : biome == 1 ? TEX_SAND : TEX_ASPHALT
+      let texSub = biome == 0 ? TEX_JDIRT : biome == 1 ? TEX_SANDSTONE : TEX_CONCRETE
+      let texBrick = biome == 1 ? TEX_SANDSTONE : TEX_STONE
+
+      scene(cam, light: [0.35, 0.95, 0.85], ambient: 0.62, fog: fogCol) {
+        // 3D Depth-Parallax Background Props
+        for p in BG_PROPS {
+          if abs(p.x - camX) < 16 {
+            if biome == 0 {
+              if p.v > 0.35 {
+                model(M_PIPE, at: [p.x, p.h * 0.45 - 2.2, p.z], turn: [0, 0, (p.v - 0.65) * 18], scale: [0.38, p.h + 1.2, 0.38], image: TEX_BARK, color: white)
+                model(M_SAUCER, at: [p.x, p.h * 0.9 - 1.5, p.z], scale: [p.w * 1.9, 0.95, p.w * 1.9], image: TEX_JTURF, color: #c8f0d0, smooth: false)
+              } else {
+                model(M_BOX, at: [p.x, p.h * 0.35 - 2.0, p.z], scale: [p.w, p.h + 1.2, p.w], image: TEX_STONE, color: #ccd4cc)
+              }
+            } else if biome == 1 {
+              if p.v > 0.45 {
+                model(M_PYR, at: [p.x, p.h * 0.45 - 2.2, p.z], turn: [0, 45, 0], scale: [p.w * 2.6, p.h, p.w * 2.6], image: TEX_SANDSTONE, color: white, smooth: false)
+              } else {
+                model(M_PIPE, at: [p.x, p.h * 0.35 - 2.2, p.z], scale: [0.44, p.h * 0.8 + 1.2, 0.44], image: TEX_CACTUS, color: white)
+                model(M_BOX, at: [p.x + 0.38, p.h * 0.42 - 1.7, p.z], scale: [0.55, 0.24, 0.28], image: TEX_CACTUS, color: white)
+              }
+            } else {
+              model(M_BOX, at: [p.x, p.h * 0.55 - 2.0, p.z], scale: [p.w * 1.35, p.h * 1.25 + 1.4, p.w * 1.35], image: TEX_SKY, color: white, ambient: 0.72)
+              model(M_BOX, at: [p.x, p.h * 1.15 - 1.3, p.z], scale: [0.18, 0.30, 0.18], image: TEX_ORB, color: #ff6b98, ambient: 0.95)
+            }
+          }
+        }
+
+        // Textured Ground Slabs (chunked every 2.6 units)
+        for g in GROUND_SEGS {
+          let segCount = int(ceil((g.x1 - g.x0) / 2.6))
+          let sw = (g.x1 - g.x0) / segCount
+          for k in range(segCount) {
+            let gx = g.x0 + (k + 0.5) * sw
+            if abs(gx - camX) < 12.5 {
+              model(M_BOX, at: [gx, -2.35, 0.0], scale: [sw + 0.02, 4.0, 2.4], image: texSub, color: white)
+              model(M_BOX, at: [gx, -0.20, 0.0], scale: [sw + 0.04, 0.40, 2.55], image: texTop, color: white)
+            }
+          }
+        }
+
+        // Textured Biome Obstacles (Jungle Stone Columns / Desert Pillars / City Mini-Buildings)
+        for p in OBSTACLES {
+          if abs(p.x - camX) < 12.5 {
+            if biome == 0 {
+              model(M_PIPE, at: [p.x, p.h * 0.5 - 0.12, 0.0], scale: [1.22, p.h - 0.24, 1.22], image: TEX_STONE, color: #dce6dc, smooth: true)
+              model(M_BOX, at: [p.x, p.h - 0.18, 0.0], scale: [1.54, 0.36, 1.54], image: TEX_JTURF, color: white)
+            } else if biome == 1 {
+              model(M_BOX, at: [p.x, p.h * 0.5, 0.0], scale: [1.38, p.h, 1.38], image: TEX_SANDSTONE, color: white)
+              model(M_BOX, at: [p.x, p.h - 0.18, 0.0], scale: [1.56, 0.36, 1.56], image: TEX_SAND, color: white)
+            } else {
+              model(M_BOX, at: [p.x, p.h * 0.5, 0.0], scale: [1.48, p.h, 1.48], image: TEX_SKY, color: white, ambient: 0.72)
+              model(M_BOX, at: [p.x, p.h - 0.10, 0.0], scale: [1.56, 0.20, 1.56], image: TEX_CONCRETE, color: white)
+            }
+          }
+        }
+
+        // Textured Floating Stone Bricks, Golden '?' Mystery Blocks & Platforms
+        for b in blocks {
+          if abs(b.x - camX) < 12.5 {
+            let by = b.y + sin(b.bump * pi) * 0.38
+            if b.kind == "qblock" {
+              model(M_BOX, at: [b.x, by, 0.0], scale: [b.w, b.h, 1.15], image: b.hit ? TEX_QUSED : TEX_QBLOCK, color: white, ambient: b.hit ? 0.55 : 0.82)
+            } else if b.kind == "brick" {
+              model(M_BOX, at: [b.x, by, 0.0], scale: [b.w, b.h, 1.15], image: texBrick, color: white)
+            } else {
+              model(M_BOX, at: [b.x, by, 0.0], scale: [b.w, b.h, 1.55], image: texTop, color: white)
+              model(M_BOX, at: [b.x, by - 0.22, 0.0], scale: [b.w * 0.9, b.h * 0.45, 1.3], image: TEX_STONE, color: white)
+            }
+          }
+        }
+
+        // Stage Goal: Textured Metallic Alien Mothership + Tractor Beam
+        if abs(STAGE_LEN - camX) < 15 {
+          let gy = 5.0 + sin(gt * 2.4) * 0.30
+          model(M_DISC, at: [STAGE_LEN, 0.08, 0.0], scale: [3.2, 0.16, 3.2], image: TEX_UFO, color: #9effdc, ambient: 0.8)
+          model(M_PIPE, at: [STAGE_LEN, 2.5, 0.0], scale: [1.5 + sin(gt * 5) * 0.12, 5.0, 1.5 + sin(gt * 5) * 0.12], image: TEX_ORB, color: alpha(#6ef7c8, 0.35), ambient: 0.95)
+          model(M_SAUCER, at: [STAGE_LEN, gy, 0.0], scale: [4.8, 0.88, 4.8], image: TEX_UFO, color: white, smooth: true, ambient: 0.72)
+          model(M_SAUCER, at: [STAGE_LEN, gy + 0.52, 0.0], scale: [2.1, 1.25, 2.1], image: TEX_ORB, color: #9effdc, smooth: true, ambient: 0.85)
+          model(M_DISC, at: [STAGE_LEN, gy - 0.08, 0.0], turn: [0, gt * 90, 0], scale: [5.4, 0.12, 5.4], image: TEX_ORB, color: #ffd952, ambient: 0.9)
+        }
+      }
+
+      // ============================================================
+      // 3D SCENE 2: TEXTURED 3D ALIEN, LITTLE HUMANS, ORBS & FX
+      // ============================================================
+      scene(cam, light: [0.3, 0.95, 0.9], ambient: 0.65, fog: fogCol) {
+        // Textured Glowing Plasma Orbs
+        for o in orbs {
+          if !o.got && abs(o.x - camX) < 12.5 {
+            let oy = o.y + sin(gt * 3.8 + o.id) * 0.16
+            model(M_ORB, at: [o.x, oy, 0.16], turn: [gt * 55, gt * 110, 0], scale: 0.68, image: TEX_ORB, color: white, smooth: false, ambient: 0.9)
+          }
+        }
+
+        // Textured Little 3D Human Enemies
+        for e in enemies {
+          if e.alive && abs(e.x - camX) < 12.5 {
+            let stepA = floor(gt * 7.5 + e.id) % 2 == 0
+            let hm = stepA ? M_HUM1 : M_HUM2
+            let hTex = e.id % 2 == 0 ? TEX_HUM_A : TEX_HUM_B
+            let ey = e.y + abs(sin(gt * 7.5 * pi + e.id)) * 0.04
+            let hYaw = e.vx >= 0 ? 74.0 : -74.0
+            if hm != null {
+              model(hm, at: [e.x, ey, 0.18], turn: [0, hYaw, 0], scale: 0.72, image: hTex, color: white, smooth: true, ambient: 0.74)
+            }
+          }
+        }
+
+        // Textured burst particles
+        for p in fx {
+          model(M_BOX, at: [p.x, p.y, p.z], turn: [gt * 280, gt * 200, 0], scale: clamp(p.life * 0.5, 0.09, 0.28), image: TEX_STONE, color: p.c, ambient: 0.88)
+        }
+
+        // Soft radial drop shadow under the Alien
+        if grounded {
+          model(M_SHADOW, at: [px, py + 0.03, 0.20], scale: [1.25, 1.0, 0.9], image: TEX_SHADOW, color: white, ambient: 1.0)
+        }
+
+        // THE TEXTURED 3D ALIEN (Mario-scaled hero: 1.12x -> ~2.24 units tall!)
+        let blinkVis = invuln <= 0 || floor(gt * 18) % 2 == 0
+        if blinkVis && alienMesh != null {
+          let breath = grounded && abs(vx) < 0.3 ? sin(gt * 3.0) * 0.025 : 0.0
+          let sx = 1.12 + squash * 0.15
+          let sy = 1.12 - squash * 0.13 + breath
+          let airTilt = grounded ? 0.0 : clamp(-vy * 1.1, -13.0, 13.0) * facing
+          model(
+            alienMesh,
+            at: [px, py, 0.22],
+            turn: [0, yaw, airTilt],
+            scale: [sx, sy, sx],
+            image: TEX_ALIEN,
+            color: white,
+            smooth: true,
+            ambient: 0.70
+          )
+        }
+      }
+
+      // ============================================================
+      // FOREGROUND PARALLAX LAYER (1.35x scroll)
+      // ============================================================
+      let pFg = (camX * 145.0) % 280
+      let fgY = height - BOT
+      for k in range(4) {
+        let ox = k * 280 - pFg - 140
+        if biome == 0 {
+          path([[ox, fgY], [ox + 16, fgY - 42], [ox + 34, fgY - 18], [ox + 56, fgY - 54], [ox + 78, fgY]], closed: true, fill: alpha(#04140d, 0.6))
+        } else if biome == 1 {
+          path([[ox, fgY], [ox + 22, fgY - 28], [ox + 44, fgY - 12], [ox + 68, fgY - 34], [ox + 92, fgY]], closed: true, fill: alpha(#240d07, 0.55))
+        } else {
+          rect(ox + 12, fgY - 34, 42, 34, fill: alpha(#070914, 0.6))
+          rect(ox + 68, fgY - 22, 58, 22, fill: alpha(#070914, 0.55))
+        }
+      }
+
+      // ============================================================
+      // ON-SCREEN MULTI-TOUCH CONTROLS (during play)
+      // ============================================================
+      if mode == "play" {
+        let btnY = CTRL_Y
+        let leftX = width * 0.13
+        let rightX = width * 0.36
+        let jumpX = width * 0.81
+
+        circle(leftX, btnY, 36, fill: leftHeld ? alpha(#6ef7c8, 0.38) : alpha(#0b1020, 0.48), stroke: leftHeld ? #6ef7c8 : alpha(#ffffff, 0.38), width: 2.2)
+        path([[leftX + 8, btnY - 13], [leftX - 10, btnY], [leftX + 8, btnY + 13]], stroke: leftHeld ? #ffffff : alpha(#ffffff, 0.88), width: 3.5, cap: round)
+
+        circle(rightX, btnY, 36, fill: rightHeld ? alpha(#6ef7c8, 0.38) : alpha(#0b1020, 0.48), stroke: rightHeld ? #6ef7c8 : alpha(#ffffff, 0.38), width: 2.2)
+        path([[rightX - 8, btnY - 13], [rightX + 10, btnY], [rightX - 8, btnY + 13]], stroke: rightHeld ? #ffffff : alpha(#ffffff, 0.88), width: 3.5, cap: round)
+
+        circle(jumpX, btnY - 6, 44, fill: jumpHeld ? alpha(#ffd952, 0.42) : alpha(#0b1020, 0.52), stroke: jumpHeld ? #ffd952 : alpha(#6ef7c8, 0.78), width: 2.6)
+        path([[jumpX - 13, btnY + 1], [jumpX, btnY - 16], [jumpX + 13, btnY + 1]], stroke: jumpHeld ? #ffffff : #6ef7c8, width: 3.8, cap: round)
+        text("JUMP", jumpX, btnY + 15, size: 10, bold: true, align: center, color: jumpHeld ? #ffffff : alpha(#e6fff6, 0.88))
+      }
+
+      onTouch: fingers = touches
+    }
+
+    // ============================================================
+    // HUD BAR
+    // ============================================================
+    if mode == "play" || mode == "clear" {
+      Column {
+        fill: width
+        padding: [16, TOP + 6, 16, 0]
+        gap: 6
+        Row {
+          fill: width
+          align: center
+          gap: 8
+          Column {
+            weight: 1
+            gap: 1
+            Text { text: fmtNum(score); style: title; color: #ffffff; bold: true; maxLines: 1 }
+            Text { text: "${biomeName} · ${orbsGot} Orbs"; style: small; color: #dcece6; maxLines: 1 }
+          }
+          Text {
+            text: lives >= 3 ? "♥ ♥ ♥" : lives == 2 ? "♥ ♥" : lives == 1 ? "♥" : ""
+            fontSize: 18
+            color: #ff5c8a
+            maxLines: 1
+          }
+          Text {
+            text: "Welt ▸"
+            style: small
+            color: #ffd952
+            padding: [9, 6]
+            radius: 12
+            background: alpha(#0b1020, 0.52)
+            onTap: stage = (stage % 3) + 1
+          }
+          Text {
+            text: sfxOff ? "Aus" : "Ton"
+            style: small
+            color: #d8e6f2
+            padding: [9, 6]
+            radius: 12
+            background: alpha(#0b1020, 0.52)
+            onTap: sfxOff = !sfxOff
+          }
+        }
+        Progress { value: clamp(px / STAGE_LEN * 100, 0, 100); height: 4; color: #6ef7c8; track: alpha(#ffffff, 0.18) }
+      }
+    }
+
+    // ============================================================
+    // STAGE CLEAR BANNER
+    // ============================================================
+    if mode == "clear" {
+      Column {
+        fill: true
+        align: center
+        justify: center
+        gap: 8
+        Text { text: "${biomeName} GESCHAFFT!"; style: huge; color: #6ef7c8; bold: true; align: center }
+        Text { text: "+500 Bonus · Nächste Welt…"; style: body; color: #ffd952; align: center }
+      }
+    }
+
+    // ============================================================
+    // TITLE & GAME OVER OVERLAYS
+    // ============================================================
+    if mode == "title" || mode == "over" {
+      Column {
+        fill: true
+        align: center
+        justify: spaceBetween
+        padding: [20, TOP + 42, 20, BOT + 36]
+
+        Column {
+          align: center
+          gap: 8
+          Text {
+            text: mode == "title" ? "ALIEN JUMP" : "GAME OVER"
+            style: huge
+            color: mode == "title" ? #6ef7c8 : #ff5c8a
+            bold: true
+            align: center
+          }
+          if mode == "over" {
+            Text { text: "${fmtNum(score)} Punkte"; style: title; color: #ffffff; align: center }
+          }
+          if best > 0 {
+            Text { text: "Rekord: ${fmtNum(best)}"; style: body; color: #ffd952; align: center }
+          }
+          Row {
+            gap: 8
+            padding: [0, 6]
+            Text {
+              text: "Dschungel"
+              style: small
+              bold: biome == 0
+              color: biome == 0 ? #081c14 : #e6f2ee
+              padding: [12, 7]
+              radius: 14
+              background: biome == 0 ? #6ef7c8 : alpha(#0b1020, 0.55)
+              onTap: stage = 1
+            }
+            Text {
+              text: "Wüste"
+              style: small
+              bold: biome == 1
+              color: biome == 1 ? #241005 : #f5eadc
+              padding: [12, 7]
+              radius: 14
+              background: biome == 1 ? #ffb84d : alpha(#0b1020, 0.55)
+              onTap: stage = 2
+            }
+            Text {
+              text: "Stadt"
+              style: small
+              bold: biome == 2
+              color: biome == 2 ? #0c1226 : #e2e8ff
+              padding: [12, 7]
+              radius: 14
+              background: biome == 2 ? #8ea8ff : alpha(#0b1020, 0.55)
+              onTap: stage = 3
+            }
+          }
+        }
+
+        Column {
+          align: center
+          gap: 6
+          padding: [22, 14]
+          radius: 18
+          background: alpha(#0b1020, 0.65)
+          border: 1.5
+          borderColor: alpha(#6ef7c8, 0.55)
+          onTap: {
+            if mode == "title" || (mode == "over" && gt - modeAt > 0.5) {
+              mode = "play"
+              score = 0
+              orbsGot = 0
+              lives = 3
+              px = 2.4
+              py = 0.0
+              vx = 0.0
+              vy = 0.0
+              facing = 1
+              yaw = 68.0
+              grounded = true
+              coyote = 0.0
+              jumpBuf = 0.0
+              wasJump = false
+              runDist = 0.0
+              invuln = 0.0
+              safeX = 2.4
+              camX = 3.6
+              camY = 2.7
+              fx = []
+              blocks = INIT_BLOCKS
+              orbs = INIT_ORBS
+              enemies = INIT_ENEMIES
+            }
+          }
+          Text {
+            text: mode == "title" ? "Starten" : "Nochmal spielen"
+            style: title
+            color: #ffffff
+            bold: true
+            align: center
+          }
+          Text {
+            text: "Links / Rechts · Springen · Blöcke anstoßen"
+            style: small
+            color: #c2d6d0
+            align: center
+          }
+        }
+      }
+    }
+  }
+}
